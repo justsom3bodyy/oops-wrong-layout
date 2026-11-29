@@ -10,7 +10,7 @@ struct OwlRule {
     bool case_sensitive;
 };
 
-// user-defined replacement rules (loaded from owl.ini at startup; no hardcoded translation phrases (cuz no hardcode yay!))
+// user-defined replacement rules (loaded from owl.ini at startup)
 inline std::vector<OwlRule> default_owl_rules() {
     return {
         { ";sig", "js3 made ts lol", true, false },

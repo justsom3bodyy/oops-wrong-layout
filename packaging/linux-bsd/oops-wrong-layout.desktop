@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=oops! wrong layout
+Comment=your personal text fixer if you forgot to change your layout again
+Exec=/usr/local/bin/owl --tray
+Icon=input-keyboard
+Terminal=false
+Categories=Utility;
+X-GNOME-Autostart-enabled=true

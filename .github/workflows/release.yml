@@ -1,0 +1,76 @@
+name: oops! wrong layout release
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    strategy:
+      matrix:
+        arch: [x64, ARM64]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure & Build C++20 + SDL3
+        run: |
+          cmake -B build -A ${{ matrix.arch }} -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release
+      - name: Package owl-windows
+        run: Compress-Archive -Path build/Release/owl.exe -DestinationPath owl-windows-${{ matrix.arch }}.zip
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: owl-windows-${{ matrix.arch }}.zip
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Universal Binary (arm64 + x86_64)
+        run: |
+          cmake -B build -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release
+          tar -czf owl-macos-universal.tar.gz -C build owl
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: owl-macos-universal.tar.gz
+
+  build-linux:
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Linux Release
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j
+          tar -czf owl-linux-${{ matrix.arch }}.tar.gz -C build owl
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: owl-linux-${{ matrix.arch }}.tar.gz
+
+  build-bsd:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build FreeBSD amd64 via vmactions
+        uses: vmactions/freebsd-vm@v1
+        with:
+          usesh: true
+          prepare: pkg install -y cmake pkgconf sdl3 libx11 libxtst dbus
+          run: |
+            cmake -B build -DCMAKE_BUILD_TYPE=Release
+            cmake --build build -j
+            tar -czf owl-bsd-freebsd-amd64.tar.gz -C build owl
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: owl-bsd-freebsd-amd64.tar.gz
