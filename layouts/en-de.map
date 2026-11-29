@@ -1,0 +1,13 @@
+# Oops Wrong Layout — character map for en-de
+# Format: <source_char>=<target_char> (reverse mapping is built automatically)
+y=z
+Y=Z
+z=y
+Z=Y
+-=ß
+[=ü
+{=Ü
+;=ö
+:=Ö
+'=ä
+"=Ä

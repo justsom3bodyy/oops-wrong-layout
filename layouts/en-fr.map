@@ -1,0 +1,14 @@
+# Oops Wrong Layout — character map for en-fr
+# Format: <source_char>=<target_char> (reverse mapping is built automatically)
+q=a
+Q=A
+a=q
+A=Q
+w=z
+W=Z
+z=w
+Z=W
+;=m
+:=M
+m=,
+M=?
