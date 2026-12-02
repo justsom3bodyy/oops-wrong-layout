@@ -76,11 +76,11 @@ jobs:
         with:
           usesh: true
           prepare: |
-            pkg install -y cmake pkgconf git libX11 libXtst libXext libXrandr libXcursor libXfixes libXi libXScrnSaver libxkbcommon dbus
+            pkg install -y cmake ninja pkgconf git libX11 libXtst libXext libXrandr libXcursor libXfixes libXi libXScrnSaver libxkbcommon dbus
             pkg install -y sdl3 || true
           run: |
-            cmake -B build -DCMAKE_BUILD_TYPE=Release
-            cmake --build build --parallel
+            cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+            cmake --build build
             tar -czf owl-bsd-freebsd-amd64.tar.gz -C build owl layouts owl.ini
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
