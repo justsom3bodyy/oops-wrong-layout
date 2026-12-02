@@ -12,9 +12,20 @@
 #include <filesystem>
 #include <string>
 #include <vector>
+#if !defined(_WIN32)
+#include <csignal>
+#endif
 #include "layout_engine.hpp"
+#include "native_hotkeys.hpp"
 
 namespace fs = std::filesystem;
+
+#if !defined(_WIN32)
+static volatile sig_atomic_t g_sig_convert = 0;
+static volatile sig_atomic_t g_sig_toggle = 0;
+static void on_sigusr1(int) { g_sig_convert = 1; }
+static void on_sigusr2(int) { g_sig_toggle = 1; }
+#endif
 
 enum TrayAction : Sint32 {
     TRAY_ACTION_OPEN_SETTINGS = 1,
@@ -30,9 +41,14 @@ struct AppState {
     bool dark_theme = true;
     bool window_open = false;
     bool has_tray = false;
+    bool clipboard_restore = true;
+    int clipboard_delay_ms = 35;
 
     int layout_idx = 0;
     std::string base_dir = "./";
+    std::string convert_hotkey = "Alt+Shift+R";
+    std::string toggle_hotkey = "Ctrl+Alt+P";
+    std::string cycle_hotkey = "Alt+Shift+L";
     std::vector<std::string> layout_pairs = {"en-ru", "en-uk", "en-be", "en-de", "en-fr"};
     std::vector<OwlRule> rules;
     LayoutMap active_map;
@@ -91,6 +107,57 @@ static void convert_text_buffer(AppState& state) {
     std::string input(state.input_buf.data());
     std::string result = transform_text(input, state.rules, state.active_map);
     std::snprintf(state.output_buf.data(), state.output_buf.size(), "%s", result.c_str());
+}
+
+static void pump_delay_ms(int total_ms) {
+    Uint64 start = SDL_GetTicks();
+    while (static_cast<int>(SDL_GetTicks() - start) < total_ms) {
+        SDL_PumpEvents();
+        SDL_Delay(5);
+    }
+}
+
+static void handle_convert_hotkey(AppState& state) {
+    if (!state.active) {
+        state.status_msg = "Paused — resume OWL to convert selection";
+        return;
+    }
+
+    // 1. save current clipboard contents (SDL_GetClipboardText)
+    char* prev_raw = SDL_GetClipboardText();
+    std::string prev_clip = prev_raw ? std::string(prev_raw) : "";
+    if (prev_raw) SDL_free(prev_raw);
+
+    // 2. wait briefly for hotkey modifiers to settle, then simulate Copy
+    pump_delay_ms(45);
+    owl_simulate_copy();
+    pump_delay_ms(80);
+
+    char* sel_raw = SDL_GetClipboardText();
+    std::string selected = sel_raw ? std::string(sel_raw) : "";
+    if (sel_raw) SDL_free(sel_raw);
+
+    if (selected.empty()) {
+        state.status_msg = "No text selected or clipboard empty";
+        return;
+    }
+
+    // 3. transform text via transform_text(selected, rules, active_map)
+    std::string converted = transform_text(selected, state.rules, state.active_map);
+    std::snprintf(state.input_buf.data(), state.input_buf.size(), "%s", selected.c_str());
+    std::snprintf(state.output_buf.data(), state.output_buf.size(), "%s", converted.c_str());
+
+    // 4. write result (SDL_SetClipboardText) and simulate Paste
+    SDL_SetClipboardText(converted.c_str());
+    pump_delay_ms(25);
+    owl_simulate_paste();
+
+    // 5. restore original clipboard after delay
+    if (state.clipboard_restore && !prev_clip.empty()) {
+        pump_delay_ms(std::max(90, state.clipboard_delay_ms));
+        SDL_SetClipboardText(prev_clip.c_str());
+    }
+    state.status_msg = "Converted selection via hotkey";
 }
 
 static void convert_clipboard_now(AppState& state) {
@@ -305,7 +372,10 @@ static void render_ui_frame(AppState& state) {
 
     ImGui::Separator();
     ImGui::TextDisabled("Hotkeys: convert=%s | toggle=%s | cycle=%s",
-                        "Alt+Shift+R", "Ctrl+Alt+P", "Alt+Shift+L");
+                        state.convert_hotkey.c_str(),
+                        state.toggle_hotkey.c_str(),
+                        state.cycle_hotkey.c_str());
+    ImGui::TextDisabled("Backend: %s", owl_hotkeys_backend_name());
     ImGui::TextDisabled("Status: %s", state.status_msg.c_str());
 
     ImGui::End();
@@ -323,22 +393,50 @@ static void render_ui_frame(AppState& state) {
 }
 
 int main(int argc, char** argv) {
-    SDL_SetAppMetadata("oops! wrong layout", "1.0.0", "com.oopswronglayout.owl");
+    SDL_SetAppMetadata("Oops Wrong Layout", "1.0.0", "com.oopswronglayout.owl");
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         return 1;
     }
+
+    #if !defined(_WIN32)
+    std::signal(SIGUSR1, on_sigusr1);
+    std::signal(SIGUSR2, on_sigusr2);
+    #endif
 
     AppState state;
     state.custom_event_type = SDL_RegisterEvents(1);
     state.base_dir = resolve_resource_dir();
     state.layout_pairs = discover_layout_pairs(state.base_dir);
-    state.rules = load_rules_from_ini((fs::path(state.base_dir) / "owl.ini").string());
+    std::string ini_path = (fs::path(state.base_dir) / "owl.ini").string();
+    state.rules = load_rules_from_ini(ini_path);
 
-    auto it = std::find(state.layout_pairs.begin(), state.layout_pairs.end(), "en-ru");
+    OwlIniConfig defaults;
+    defaults.active = state.active;
+    defaults.dark_theme = state.dark_theme;
+    defaults.active_layout_pair = "en-ru";
+    defaults.clipboard_restore = state.clipboard_restore;
+    defaults.clipboard_delay_ms = state.clipboard_delay_ms;
+    defaults.convert_hotkey = state.convert_hotkey;
+    defaults.toggle_hotkey = state.toggle_hotkey;
+    defaults.cycle_hotkey = state.cycle_hotkey;
+
+    OwlIniConfig cfg = load_owl_ini_config(ini_path, defaults);
+    state.active = cfg.active;
+    state.dark_theme = cfg.dark_theme;
+    state.clipboard_restore = cfg.clipboard_restore;
+    state.clipboard_delay_ms = cfg.clipboard_delay_ms;
+    state.convert_hotkey = cfg.convert_hotkey;
+    state.toggle_hotkey = cfg.toggle_hotkey;
+    state.cycle_hotkey = cfg.cycle_hotkey;
+
+    auto it = std::find(state.layout_pairs.begin(), state.layout_pairs.end(), cfg.active_layout_pair);
     if (it != state.layout_pairs.end()) {
         state.layout_idx = static_cast<int>(std::distance(state.layout_pairs.begin(), it));
     }
     reload_active_layout(state);
+
+    // register global OS hotkeys (Win32 RegisterHotKey / macOS Carbon / Linux X11 XGrabKey)
+    owl_hotkeys_init(state.convert_hotkey, state.toggle_hotkey, state.cycle_hotkey);
 
     SDL_Surface* tray_icon = create_tray_icon_surface();
     state.tray = SDL_CreateTray(tray_icon, "oops! wrong layout");
@@ -364,8 +462,6 @@ int main(int argc, char** argv) {
         }
     }
 
-    // register global OS hotkeys:
-    // convert=Alt+Shift+R, toggle=Ctrl+Alt+P, rules=3
     // auto-update check via https://api.github.com/repos/justsom3bodyy/oops-wrong-layout/releases/latest
     bool start_in_tray = (argc > 1 && std::string(argv[1]) == "--tray") && state.has_tray;
     if (!start_in_tray) {
@@ -374,7 +470,7 @@ int main(int argc, char** argv) {
 
     while (state.running) {
         SDL_Event ev;
-        if (SDL_WaitEventTimeout(&ev, state.window_open ? 16 : 250)) {
+        if (SDL_WaitEventTimeout(&ev, state.window_open ? 16 : 35)) {
             do {
                 if (state.window_open) {
                     ImGui_ImplSDL3_ProcessEvent(&ev);
@@ -417,11 +513,36 @@ int main(int argc, char** argv) {
             } while (SDL_PollEvent(&ev));
         }
 
+        OwlHotkeyAction hk_action = owl_hotkeys_poll();
+        #if !defined(_WIN32)
+        if (g_sig_convert) {
+            g_sig_convert = 0;
+            hk_action = OwlHotkeyAction::CONVERT;
+        }
+        if (g_sig_toggle) {
+            g_sig_toggle = 0;
+            hk_action = OwlHotkeyAction::TOGGLE;
+        }
+        #endif
+        if (hk_action == OwlHotkeyAction::CONVERT) {
+            handle_convert_hotkey(state);
+        } else if (hk_action == OwlHotkeyAction::TOGGLE) {
+            state.active = !state.active;
+            state.status_msg = state.active ? "OWL active" : "OWL paused";
+            if (state.toggle_entry) {
+                SDL_SetTrayEntryLabel(state.toggle_entry, state.active ? "Pause / Resume" : "Resume OWL");
+            }
+        } else if (hk_action == OwlHotkeyAction::CYCLE_LAYOUT && !state.layout_pairs.empty()) {
+            state.layout_idx = (state.layout_idx + 1) % static_cast<int>(state.layout_pairs.size());
+            reload_active_layout(state);
+        }
+
         if (state.window_open && state.running) {
             render_ui_frame(state);
         }
     }
 
+    owl_hotkeys_shutdown();
     close_settings_window(state);
     if (state.tray) SDL_DestroyTray(state.tray);
     SDL_Quit();

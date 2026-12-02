@@ -25,7 +25,7 @@ if(NOT SDL3_FOUND)
   FetchContent_MakeAvailable(SDL3)
 endif()
 
-# fetch Dear ImGui for the native lightweight settings and converter UI
+# fetch Dear ImGui for the native lightwwight settings and converter UI.
 FetchContent_Declare(
   imgui
   GIT_REPOSITORY https://github.com/ocornut/imgui.git
@@ -51,6 +51,8 @@ target_link_libraries(imgui_sdl3 PUBLIC SDL3::SDL3)
 add_executable(owl
   src/main.cpp
   src/layout_engine.hpp
+  src/native_hotkeys.hpp
+  src/native_hotkeys.cpp
 )
 
 target_link_libraries(owl PRIVATE SDL3::SDL3 imgui_sdl3)
@@ -62,7 +64,8 @@ elseif(APPLE)
   find_library(COCOA_LIB Cocoa REQUIRED)
   find_library(CARBON_LIB Carbon REQUIRED)
   find_library(COREGRAPHICS_LIB CoreGraphics REQUIRED)
-  target_link_libraries(owl PRIVATE ${COCOA_LIB} ${CARBON_LIB} ${COREGRAPHICS_LIB})
+  find_library(APPLICATIONSERVICES_LIB ApplicationServices REQUIRED)
+  target_link_libraries(owl PRIVATE ${COCOA_LIB} ${CARBON_LIB} ${COREGRAPHICS_LIB} ${APPLICATIONSERVICES_LIB})
 elseif(UNIX)
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(DBUS dbus-1)
@@ -72,6 +75,7 @@ elseif(UNIX)
     target_link_libraries(owl PRIVATE ${DBUS_LIBRARIES})
   endif()
   if(X11_FOUND)
+    target_compile_definitions(owl PRIVATE OWL_HAS_X11=1)
     target_include_directories(owl PRIVATE ${X11_INCLUDE_DIRS})
     target_link_libraries(owl PRIVATE ${X11_LIBRARIES})
   endif()
@@ -87,7 +91,7 @@ else()
   target_link_options(owl PRIVATE -s)
 endif()
 
-#copy runtime keymaps and owl.ini next to the compiled executable
+# copy runtime keymaps and owl.ini next to the compiled executable
 if(EXISTS "${CMAKE_SOURCE_DIR}/layouts")
   add_custom_command(TARGET owl POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
