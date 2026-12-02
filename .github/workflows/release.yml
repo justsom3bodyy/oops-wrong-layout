@@ -1,4 +1,5 @@
 name: oops! wrong layout release
+
 on:
   push:
     tags:
@@ -16,12 +17,12 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Configure & Build C++20 + SDL3
+      - name: Configure & Build C++20 + SDL3 + Dear ImGui
         run: |
           cmake -B build -A ${{ matrix.arch }} -DCMAKE_BUILD_TYPE=Release
           cmake --build build --config Release --parallel
       - name: Package owl-windows
-        run: Compress-Archive -Path build/Release/owl.exe -DestinationPath owl-windows-${{ matrix.arch }}.zip
+        run: Compress-Archive -Path build/Release/owl.exe, build/Release/layouts, build/Release/owl.ini -DestinationPath owl-windows-${{ matrix.arch }}.zip
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
@@ -35,7 +36,7 @@ jobs:
         run: |
           cmake -B build -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_BUILD_TYPE=Release
           cmake --build build --config Release --parallel
-          tar -czf owl-macos-universal.tar.gz -C build owl
+          tar -czf owl-macos-universal.tar.gz -C build owl layouts owl.ini
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
@@ -55,12 +56,12 @@ jobs:
       - name: Install Linux & SDL3 dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential git pkg-config cmake ninja-build libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libdbus-1-dev libgl1-mesa-dev
+          sudo apt-get install -y build-essential git pkg-config cmake ninja-build libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libdbus-1-dev libgl1-mesa-dev libgtk-3-dev libayatana-appindicator3-dev
       - name: Build Linux Release
         run: |
           cmake -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build --parallel
-          tar -czf owl-linux-${{ matrix.arch }}.tar.gz -C build owl
+          tar -czf owl-linux-${{ matrix.arch }}.tar.gz -C build owl layouts owl.ini
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
@@ -80,7 +81,7 @@ jobs:
           run: |
             cmake -B build -DCMAKE_BUILD_TYPE=Release
             cmake --build build --parallel
-            tar -czf owl-bsd-freebsd-amd64.tar.gz -C build owl
+            tar -czf owl-bsd-freebsd-amd64.tar.gz -C build owl layouts owl.ini
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
